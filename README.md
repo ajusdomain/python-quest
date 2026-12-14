@@ -58,9 +58,44 @@ See `docs/DATABASE-RECON.md` (live schema) and
 `supabase/migrations/README.md` (migration status). The existing Supabase
 project contains production data — never reset it.
 
+## Disaster recovery
+
+If the machine/disk is lost but this GitHub repository survives:
+
+```bash
+git clone https://github.com/ajusdomain/python-quest.git
+cd python-quest
+npm install
+```
+
+Then recreate `.env` from `.env.example` (it is git-ignored and NOT in the
+repo — you need the Supabase **publishable** key again):
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://mbfdmgcmvhunzaoyxdul.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<sb_publishable_...>
+```
+
+The publishable key is in Supabase Dashboard → Project Settings → API Keys
+(regenerable if lost). Store it in a password manager.
+
+Everything else is in the repo: all source code, curriculum, tests,
+migration docs, and the self-hosted Pyodide runtime in `public/pyodide/`
+(Python execution works with no extra downloads). The Supabase database
+itself lives in the cloud and is unaffected by losing the local machine.
+
+Then run:
+
+```bash
+npm run dev -- -p 3014
+```
+
 ## Backup
 
-This directory is a Git repo. For a separate backup:
+This directory is a Git repo with remote `origin` →
+https://github.com/ajusdomain/python-quest
+
+For an additional offline backup:
 
 ```bash
 git bundle create python-quest-backup.bundle --all
