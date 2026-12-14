@@ -23,6 +23,8 @@ export interface MissionContent {
   id: string;
   title: string;
   subtitle: string;
+  /** Malayalam translation of the subtitle (student's second language). */
+  subtitleMl?: string;
   /** Robot/story framing for the mission. */
   narrative: string;
   challenges: ChallengeContent[];

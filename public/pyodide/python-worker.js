@@ -15,15 +15,14 @@ async function init() {
   postMessage({ type: 'ready' });
 }
 
+// Maps Python exceptions to the server-allowlisted LearningErrorType set.
 function classifyError(errText) {
-  // errText is Python traceback text captured from stderr / exception
+  if (/IndentationError/.test(errText)) return 'INDENTATION_ERROR';
   if (/SyntaxError/.test(errText)) return 'SYNTAX_ERROR';
   if (/NameError/.test(errText)) return 'NAME_ERROR';
   if (/TypeError/.test(errText)) return 'TYPE_ERROR';
   if (/ValueError/.test(errText)) return 'VALUE_ERROR';
-  if (/IndexError/.test(errText)) return 'INDEX_ERROR';
-  if (/KeyError/.test(errText)) return 'KEY_ERROR';
-  if (/AttributeError/.test(errText)) return 'ATTRIBUTE_ERROR';
+  if (/ZeroDivisionError/.test(errText)) return 'ZERO_DIVISION_ERROR';
   if (/TimeoutError|timeout/i.test(errText)) return 'TIMEOUT';
   if (/Error|Exception|Traceback/.test(errText)) return 'RUNTIME_ERROR';
   return 'UNKNOWN';

@@ -4,14 +4,13 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { provisionProfile, type AppRole } from '@/lib/profile';
+import { provisionProfile } from '@/lib/profile';
 
 export default function SignupPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<AppRole>('student');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -22,22 +21,28 @@ export default function SignupPage() {
     setError('');
     setNotice('');
     const supabase = createClient();
+    // NOTE: the database trigger handle_new_auth_user() creates the profile
+    // with role='student' automatically — signup can never self-assign mentor.
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { display_name: name, role } },
+      options: { data: { display_name: name || email } },
     });
     if (error) {
       setLoading(false);
       setError(error.message);
       return;
     }
-    if (data.user) {
-      const { error: provErr } = await provisionProfile(supabase, data.user.id, role, name || email);
-      if (provErr) {
-        setLoading(false);
-        setError(`Account created but profile setup failed: ${provErr}`);
-        return;
+    // Safety net: if the profile trigger did not run (older project state),
+    // provision a student profile explicitly.
+    if (data.user && data.session) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('user_id')
+        .eq('user_id', data.user.id)
+        .maybeSingle();
+      if (!profile) {
+        await provisionProfile(supabase, data.user.id, 'student', name || email);
       }
     }
     setLoading(false);
@@ -52,10 +57,11 @@ export default function SignupPage() {
   return (
     <div className="auth-wrap">
       <div className="card">
-        <h1>Create account</h1>
+        <h1>Create student account</h1>
+        <p className="muted">New accounts are always students. Mentor accounts are set up by the administrator.</p>
         <form onSubmit={onSubmit}>
           <label htmlFor="name">Your name</label>
-          <input id="name" required value={name} onChange={(e) => setName(e.target.value)} />
+          <input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Akhiljith" />
           <label htmlFor="email">Email</label>
           <input
             id="email"
@@ -75,23 +81,6 @@ export default function SignupPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <label>I am a…</label>
-          <div className="btn-row" style={{ marginBottom: 12 }}>
-            <button
-              type="button"
-              className={`btn ${role === 'student' ? '' : 'secondary'}`}
-              onClick={() => setRole('student')}
-            >
-              Student
-            </button>
-            <button
-              type="button"
-              className={`btn ${role === 'mentor' ? '' : 'secondary'}`}
-              onClick={() => setRole('mentor')}
-            >
-              Mentor
-            </button>
-          </div>
           {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
           {notice && <p style={{ color: 'var(--success)' }}>{notice}</p>}
           <button className="btn" disabled={loading} type="submit">

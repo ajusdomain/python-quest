@@ -4,6 +4,7 @@ export const robotFactoryV22: MissionContent = {
   id: 'robot-factory-v22',
   title: 'The Robot Factory',
   subtitle: 'Mission 3 — Loops and repetition',
+  subtitleMl: 'മിഷൻ 3 — ലൂപ്പുകളും ആവർത്തനവും',
   narrative:
     'Inside the robot factory, assembly lines never stop. Teach Python to repeat work for you using loops — the robot way!',
   challenges: [

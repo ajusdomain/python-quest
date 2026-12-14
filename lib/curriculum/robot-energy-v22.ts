@@ -4,6 +4,7 @@ export const robotEnergyV22: MissionContent = {
   id: 'robot-energy-v22',
   title: 'Robot Power Up',
   subtitle: 'Mission 2 — Variables and energy',
+  subtitleMl: 'മിഷൻ 2 — വേരിയബിളുകളും ഊർജ്ജവും',
   narrative:
     'A friendly delivery robot needs energy to cross the factory floor. Help it check its battery, boost its power, and calculate how much energy is left.',
   challenges: [

@@ -94,7 +94,7 @@ export default async function MentorStudentPage({ params }: { params: { studentI
 
   const { data: recent } = await supabase
     .from('learning_attempts')
-    .select('id, mission_id, challenge_id, challenge_type, success, error_type, hints_used, time_taken_seconds, xp_awarded, created_at')
+    .select('id, mission_id, challenge_id, challenge_type, attempt_number, success, error_type, hints_used, time_taken_seconds, xp_awarded, created_at')
     .eq('student_id', params.studentId)
     .order('created_at', { ascending: false })
     .limit(10);

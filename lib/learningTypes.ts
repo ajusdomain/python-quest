@@ -4,24 +4,24 @@
 export const CURRICULUM_VERSION = '2026.09' as const;
 export type CurriculumVersion = typeof CURRICULUM_VERSION;
 
-export type ChallengeType = 'run' | 'modify' | 'create' | 'complete' | 'mission';
+export type ChallengeType = 'run' | 'modify' | 'create' | 'complete' | 'debug' | 'mission';
 
-// Normalized error taxonomy. Values observed in production data:
-// NONE, SYNTAX_ERROR, NAME_ERROR, WRONG_OUTPUT.
+// Normalized error taxonomy — must match the server-side allowlist in
+// public.record_learning_attempt() exactly:
+//   NONE, SYNTAX_ERROR, NAME_ERROR, TYPE_ERROR, INDENTATION_ERROR,
+//   VALUE_ERROR, ZERO_DIVISION_ERROR, RUNTIME_ERROR, TIMEOUT,
+//   WRONG_OUTPUT, UNKNOWN
 export type LearningErrorType =
   | 'NONE'
   | 'SYNTAX_ERROR'
   | 'NAME_ERROR'
   | 'TYPE_ERROR'
+  | 'INDENTATION_ERROR'
   | 'VALUE_ERROR'
-  | 'INDEX_ERROR'
-  | 'KEY_ERROR'
-  | 'ATTRIBUTE_ERROR'
-  | 'WRONG_OUTPUT'
-  | 'TIMEOUT'
+  | 'ZERO_DIVISION_ERROR'
   | 'RUNTIME_ERROR'
-  | 'INFINITE_LOOP'
-  | 'EMPTY_OUTPUT'
+  | 'TIMEOUT'
+  | 'WRONG_OUTPUT'
   | 'UNKNOWN';
 
 export interface ChallengeRef {

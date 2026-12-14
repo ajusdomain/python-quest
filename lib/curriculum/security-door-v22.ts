@@ -4,6 +4,7 @@ export const securityDoorV22: MissionContent = {
   id: 'security-door-v22',
   title: 'The Security Door',
   subtitle: 'Mission 5 — Conditions and decisions',
+  subtitleMl: 'മിഷൻ 5 — if/else lines and decisions',
   narrative:
     'The lab exit is guarded by a security door that only opens for the right conditions. Learn if statements — Python\'s way of making decisions!',
   challenges: [

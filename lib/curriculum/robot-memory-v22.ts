@@ -4,6 +4,7 @@ export const robotMemoryV22: MissionContent = {
   id: 'robot-memory-v22',
   title: 'Robot Memory',
   subtitle: 'Mission 4 — Variables that remember',
+  subtitleMl: 'മിഷൻ 4 — ഓർമ്മിക്കുന്ന വേരിയബിളുകൾ',
   narrative:
     'This robot has a memory core. Learn how variables store values, change them, and work together — like a real memory!',
   challenges: [

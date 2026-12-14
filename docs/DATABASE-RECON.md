@@ -153,7 +153,33 @@ p_time_taken_seconds, p_error_type, p_xp_awarded, p_idempotency_key`
 | D3 XP/progress | ⚠️ PARTIAL — `challenge_completions` is a first-completion XP ledger, but there is **no xp_ledger/balance table** and no dedicated XP RPC. `total_xp` is derived. Needs new migration for a proper ledger if required. |
 | D4 offline | ➖ client-side only (IndexedDB) — no DB objects needed beyond existing attempts API |
 
-## 5. Gaps / not verifiable via PostgREST
+## 5. Recovered original SQL (from ChatGPT conversation export, 2026-12-14)
+
+The user provided the original ChatGPT conversation. It contains the verbatim
+`202609240001_auth_profiles.sql` and the full `record_learning_attempt()`
+body. Key facts now confirmed:
+
+- `handle_new_auth_user()` trigger auto-creates `profiles` (role='student')
+  + `students` row on every signup; **signup can never self-assign mentor**.
+  Mentor promotion is an admin SQL operation.
+- `record_learning_attempt` is `SECURITY DEFINER`, `search_path=''`, derives
+  identity from `auth.uid()`, requires role='student' + students row.
+- Server-side manifest hardcodes all 23 challenges (type, reward_xp,
+  max_hints) — client cannot invent challenges or XP.
+- `p_xp_awarded` must be `0` or the catalog `reward_xp`; `>0` requires success.
+- `p_hints_used <= max_hints`; `p_idempotency_key` must be **UUID v4**.
+- `p_error_type` allowlist: NONE, SYNTAX_ERROR, NAME_ERROR, TYPE_ERROR,
+  INDENTATION_ERROR, VALUE_ERROR, ZERO_DIVISION_ERROR, RUNTIME_ERROR,
+  TIMEOUT, WRONG_OUTPUT, UNKNOWN.
+- `p_challenge_type` allowlist: run, modify, complete, create, debug, mission.
+- Idempotent replay: same key + identical payload returns prior
+  attempt_number; same key + different payload → error 22023.
+- Time guards: completed>=started, neither >5min in future, elapsed<=86400s.
+- Returns `TABLE(attempt_number)`; uses advisory xact locks.
+- RLS: students read own attempts; paired mentors read their students'.
+  `authenticated` has SELECT only — no direct INSERT/UPDATE/DELETE.
+
+## 6. Gaps / not verifiable via PostgREST
 
 The following require direct Postgres access (DB password) and remain
 unverified — they do NOT block app reconstruction but should be confirmed

@@ -4,6 +4,7 @@ export const escapeV21: MissionContent = {
   id: 'escape-v21',
   title: 'Escape the Lab!',
   subtitle: 'Mission 1 — Your first Python program',
+  subtitleMl: 'മിഷൻ 1 — നിങ്ങളുടെ ആദ്യ Python പ്രോഗ്രാം',
   narrative:
     'You are locked inside a secret Python laboratory. Three systems stand between you and the exit door. Wake the robot, make it speak, then introduce yourself to the main computer!',
   challenges: [

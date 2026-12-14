@@ -6,16 +6,15 @@ import { runPython } from '@/lib/python/runner';
 import { submitLearningAttempt, newIdempotencyKey } from '@/lib/learningAttempts';
 import { enqueueAttempt } from '@/lib/offline/db';
 import { CURRICULUM_VERSION, type LearningErrorType } from '@/lib/learningTypes';
-import { getChallenge as findChallenge, getMission } from '@/lib/curriculum';
 import type { ChallengeContent, MissionContent } from '@/lib/curriculum/types';
-import { rewardFor, maxHintsFor } from '@/lib/curriculum';
+import { rewardFor, maxHintsFor, getChallenge as findChallenge, getMission } from '@/lib/curriculum';
 
 interface Props {
   missionId: string;
   challengeId: string;
 }
 
-type Phase = 'idle' | 'running' | 'ran' | 'passed' | 'submitted';
+type Phase = 'idle' | 'running' | 'ran' | 'passed';
 
 export function CodingMission({ missionId, challengeId }: Props) {
   const mission = getMission(missionId);
@@ -30,32 +29,45 @@ export function CodingMission({ missionId, challengeId }: Props) {
   const [errorMsg, setErrorMsg] = useState('');
   const [errorType, setErrorType] = useState<LearningErrorType>('NONE');
   const [hintsUsed, setHintsUsed] = useState(0);
-  const [xpEarned, setXpEarned] = useState(0);
   const [notice, setNotice] = useState('');
   const [userId, setUserId] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'queued'>('idle');
 
   const startedAt = useRef<Date>(new Date());
-  const idempotencyKey = useRef<string>(newIdempotencyKey());
-  const lastRunOk = useRef<boolean | null>(null);
+  const runCount = useRef(0);
 
   useEffect(() => {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
   }, []);
 
+  const draftKey = `pq-draft-${missionId}-${challengeId}`;
+
   useEffect(() => {
     if (content && !code) {
-      setCode(content.starterCode);
+      // Restore any locally saved draft; otherwise use starter code.
+      let draft: string | null = null;
+      try {
+        draft = window.localStorage.getItem(draftKey);
+      } catch { /* storage unavailable */ }
+      setCode(draft ?? content.starterCode);
       startedAt.current = new Date();
-      idempotencyKey.current = newIdempotencyKey();
       setHintsUsed(0);
       setPhase('idle');
       setOutput('');
-      setXpEarned(0);
       setNotice('');
+      runCount.current = 0;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content?.id]);
+
+  // Persist editor draft locally (offline-safe, per challenge).
+  useEffect(() => {
+    if (!code) return;
+    try {
+      window.localStorage.setItem(draftKey, code);
+    } catch { /* storage unavailable */ }
+  }, [code, draftKey]);
 
   const maxHints = useMemo(
     () => (missionId && challengeId ? maxHintsFor(missionId, challengeId) : 0),
@@ -70,112 +82,143 @@ export function CodingMission({ missionId, challengeId }: Props) {
   const nextChallenge = missionContent.challenges[challengeIndex + 1];
   const xpForChallenge = rewardFor(missionId, challengeId);
 
-  async function handleRun() {
-    setPhase('running');
-    setOutput('');
-    setErrorMsg('');
-    setOutputError(false);
-    const result = await runPython(code);
-    setOutput(result.stdout || (result.stderr ? '' : '(no output)'));
-    if (!result.ok) {
-      setOutputError(true);
-      setErrorMsg(result.error ?? 'Error');
-      setErrorType(result.errorType ?? 'RUNTIME_ERROR');
-      lastRunOk.current = false;
-      setPhase('ran');
-      return;
-    }
-    lastRunOk.current = true;
-    setErrorType('NONE');
-
-    // Auto-grade: compare trimmed stdout to expected output.
-    const expected = content?.expectedOutput;
-    if (expected !== undefined) {
-      const got = (result.stdout ?? '').trim();
-      const want = expected.trim();
-      if (got === want) {
-        setPhase('passed');
-        setNotice(`Correct! Expected output matched. Submit to earn ${xpForChallenge} XP.`);
-      } else {
-        setPhase('ran');
-        setNotice(
-          got === ''
-            ? 'Your program produced no output. Did you use print() with the exact text?'
-            : 'Output does not match yet. Compare carefully — spaces, capitals and punctuation matter.'
-        );
-        setErrorType(got === '' ? 'EMPTY_OUTPUT' : 'WRONG_OUTPUT');
-      }
-    } else {
-      setPhase('ran');
-    }
-  }
-
-  async function handleSubmit() {
+  /** Record one learning attempt (D1). Runs async after each execution. */
+  async function recordAttempt(opts: {
+    success: boolean;
+    errType: LearningErrorType;
+    runStartedAt: Date;
+    runCompletedAt: Date;
+  }) {
     if (!userId) return;
-    const success = phase === 'passed';
-    const completedAt = new Date();
-    const timeTaken = (completedAt.getTime() - startedAt.current.getTime()) / 1000;
+    const timeTaken = (opts.runCompletedAt.getTime() - opts.runStartedAt.getTime()) / 1000;
     const supabase = createClient();
+    const idempotencyKey = newIdempotencyKey();
 
-    const base = {
-      userId,
-      key: idempotencyKey.current,
-      missionId,
-      challengeId,
-      challengeType: content!.type,
-      startedAt: startedAt.current.toISOString(),
-      completedAt: completedAt.toISOString(),
-      success,
-      hintsUsed,
-      timeTakenSeconds: timeTaken,
-      errorType: success ? 'NONE' : errorType,
-      xpAwarded: success ? xpForChallenge : 0,
-    };
-
-    setPhase('submitted');
-
+    setSyncState('saving');
     try {
       const result = await submitLearningAttempt(supabase, {
         missionId,
         challengeId,
         challengeType: content!.type,
-        startedAt: startedAt.current,
-        completedAt,
-        success,
+        startedAt: opts.runStartedAt,
+        completedAt: opts.runCompletedAt,
+        success: opts.success,
         hintsUsed,
-        timeTakenSeconds: timeTaken,
-        errorType: success ? 'NONE' : errorType,
-        idempotencyKey: idempotencyKey.current,
+        timeTakenSeconds: Math.min(timeTaken, 86400),
+        errorType: opts.errType,
+        idempotencyKey,
       });
 
-      if (result.ok) {
-        setXpEarned(success ? xpForChallenge : 0);
-        setNotice(
-          success
-            ? result.duplicate
-              ? 'Already recorded — nice work!'
-              : `Mission recorded! +${xpForChallenge} XP`
-            : 'Attempt recorded. Keep trying!'
-        );
-        return;
+      if (!result.ok) throw new Error(result.error ?? 'submit failed');
+
+      // First successful completion → ensure challenge_completions row exists
+      // (idempotent; the DB may also maintain this via trigger — ignore conflicts).
+      if (opts.success) {
+        try {
+          await supabase
+            .from('challenge_completions')
+            .upsert(
+              {
+                student_id: userId,
+                curriculum_version: CURRICULUM_VERSION,
+                mission_id: missionId,
+                challenge_id: challengeId,
+                xp_awarded: xpForChallenge,
+                completed_at: opts.runCompletedAt.toISOString(),
+              },
+              { onConflict: 'student_id,curriculum_version,mission_id,challenge_id', ignoreDuplicates: true }
+            );
+        } catch {
+          // Direct writes may be restricted; the attempt record is authoritative.
+        }
       }
-      throw new Error(result.error ?? 'submit failed');
+
+      setSyncState('saved');
     } catch {
       // Offline or network failure — queue locally (D4).
       try {
-        await enqueueAttempt(base);
-        setNotice('Saved offline — will sync when you are back online.');
+        await enqueueAttempt({
+          key: idempotencyKey,
+          userId,
+          missionId,
+          challengeId,
+          challengeType: content!.type,
+          startedAt: opts.runStartedAt.toISOString(),
+          completedAt: opts.runCompletedAt.toISOString(),
+          success: opts.success,
+          hintsUsed,
+          timeTakenSeconds: Math.min(timeTaken, 86400),
+          errorType: opts.errType,
+          xpAwarded: opts.success ? xpForChallenge : 0,
+        });
+        setSyncState('queued');
       } catch {
-        setNotice('Could not save this attempt. Check your connection and try again.');
-        setPhase('passed');
+        setSyncState('idle');
       }
     }
+  }
+
+  async function handleRun() {
+    setPhase('running');
+    setOutput('');
+    setErrorMsg('');
+    setOutputError(false);
+    setSyncState('idle');
+    const runStartedAt = new Date();
+    runCount.current += 1;
+
+    const result = await runPython(code);
+    const runCompletedAt = new Date();
+    setOutput(result.stdout || (result.stderr ? '' : '(no output)'));
+
+    let success = false;
+    let err: LearningErrorType = 'NONE';
+
+    if (!result.ok) {
+      setOutputError(true);
+      setErrorMsg(result.error ?? 'Error');
+      err = result.errorType ?? 'RUNTIME_ERROR';
+      setErrorType(err);
+      setPhase('ran');
+    } else {
+      setErrorType('NONE');
+      const expected = content?.expectedOutput;
+      if (expected !== undefined) {
+        const got = (result.stdout ?? '').trim();
+        const want = expected.trim();
+        if (got === want) {
+          success = true;
+          setPhase('passed');
+          setNotice(`Correct! Expected output matched.${xpForChallenge > 0 ? ` You earned ${xpForChallenge} XP.` : ''}`);
+        } else {
+          err = got === '' ? 'WRONG_OUTPUT' : 'WRONG_OUTPUT';
+          setErrorType(err);
+          setPhase('ran');
+          setNotice(
+            got === ''
+              ? 'Your program produced no output. Did you use print() with the exact text?'
+              : 'Output does not match yet. Compare carefully — spaces, capitals and punctuation matter.'
+          );
+        }
+      } else {
+        setPhase('ran');
+      }
+    }
+
+    // D1: every run is a learning attempt — record asynchronously.
+    void recordAttempt({ success, errType: success ? 'NONE' : err, runStartedAt, runCompletedAt });
   }
 
   function revealHint() {
     if (hintsUsed >= maxHints) return;
     setHintsUsed((h) => h + 1);
   }
+
+  const syncLabel =
+    syncState === 'saving' ? 'Saving attempt…'
+    : syncState === 'saved' ? 'Attempt saved ✓'
+    : syncState === 'queued' ? 'Saved offline — will sync later'
+    : '';
 
   return (
     <div>
@@ -189,6 +232,9 @@ export function CodingMission({ missionId, challengeId }: Props) {
           </div>
         </div>
         <p style={{ marginTop: 12 }}>{content.story}</p>
+        {missionContent.subtitleMl && (
+          <p className="muted" style={{ fontSize: '.85rem' }}>മലയാളം: {missionContent.subtitleMl}</p>
+        )}
         <p className="muted">{content.instructions}</p>
       </div>
 
@@ -201,36 +247,22 @@ export function CodingMission({ missionId, challengeId }: Props) {
           aria-label="Python code editor"
         />
         <div className="btn-row" style={{ marginTop: 10 }}>
-          <button className="btn" onClick={handleRun} disabled={phase === 'running' || phase === 'submitted'}>
+          <button className="btn" onClick={handleRun} disabled={phase === 'running'}>
             {phase === 'running' ? 'Running…' : '▶ Run'}
           </button>
-          <button
-            className="btn secondary"
-            onClick={() => setCode(content.starterCode)}
-            disabled={phase === 'submitted'}
-          >
+          <button className="btn secondary" onClick={() => setCode(content.starterCode)}>
             Reset
           </button>
         </div>
 
-        {(output || errorMsg || notice) && (
+        {(output || errorMsg || notice || syncLabel) && (
           <div style={{ marginTop: 14 }}>
             <h3>Output</h3>
             {output && <div className={`output-box ${outputError ? 'error' : ''}`}>{output}</div>}
             {errorMsg && <div className="output-box error">{errorMsg}</div>}
             {notice && <p style={{ marginTop: 8 }}>{notice}</p>}
+            {syncLabel && <p className="muted" style={{ fontSize: '.85rem' }}>{syncLabel}</p>}
           </div>
-        )}
-
-        {phase === 'passed' && (
-          <button className="btn success" style={{ marginTop: 14 }} onClick={handleSubmit}>
-            Submit solution — earn {xpForChallenge} XP
-          </button>
-        )}
-        {phase === 'submitted' && (
-          <p className="muted" style={{ marginTop: 14 }}>
-            {xpEarned > 0 ? `+${xpEarned} XP earned!` : 'Attempt saved.'}
-          </p>
         )}
       </div>
 
@@ -260,7 +292,7 @@ export function CodingMission({ missionId, challengeId }: Props) {
             </li>
           ))}
         </ol>
-        {nextChallenge && phase === 'submitted' && (
+        {nextChallenge && phase === 'passed' && (
           <a className="btn" style={{ marginTop: 14, display: 'block' }} href={`/missions/${missionId}/${nextChallenge.id}`}>
             Next stage →
           </a>

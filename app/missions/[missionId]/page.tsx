@@ -41,6 +41,7 @@ export default async function MissionPage({ params }: { params: { missionId: str
       <div className="card">
         <h1>{mission.title}</h1>
         <p className="muted">{mission.subtitle}</p>
+        {mission.subtitleMl && <p className="muted" style={{ fontSize: '.85rem' }}>മലയാളം: {mission.subtitleMl}</p>}
         <p>{mission.narrative}</p>
       </div>
       <StageList missionId={mission.id} challenges={mission.challenges} done={done} succeeded={succeeded} />

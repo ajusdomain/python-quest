@@ -1,10 +1,28 @@
 import type { LearningActivitySummary } from '@/lib/learningTypes';
+import { getMission } from '@/lib/curriculum';
+
+function titleFor(missionId: string, challengeId: string): string {
+  const m = getMission(missionId);
+  const c = m?.challenges.find((x) => x.id === challengeId);
+  return c ? `${m!.title} — ${c.title}` : `${missionId}/${challengeId}`;
+}
+
+const dateFmt = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 interface AttemptRow {
   id: string;
   mission_id: string;
   challenge_id: string;
   challenge_type: string;
+  attempt_number: number;
   success: boolean;
   error_type: string | null;
   hints_used: number;
@@ -24,8 +42,8 @@ export function MentorDashboard({
 }) {
   const accuracy =
     summary.totalAttempts > 0
-      ? Math.round((summary.successfulAttempts / summary.totalAttempts) * 100)
-      : 0;
+      ? Math.round((summary.successfulAttempts / summary.totalAttempts) * 1000) / 10
+      : null;
 
   return (
     <>
@@ -39,9 +57,11 @@ export function MentorDashboard({
           <span className="xp-badge">{summary.totalXp} XP</span>
           <span className="chip">{summary.totalAttempts} attempts</span>
           <span className="chip success">{summary.successfulAttempts} passed</span>
-          <span className="chip">{accuracy}% accuracy</span>
           <span className="chip">{summary.hintsUsed} hints</span>
           <span className="chip">{summary.missionsCompleted} missions done</span>
+          <span className="chip">
+            {accuracy === null ? 'No attempts yet' : `${accuracy}% accuracy`}
+          </span>
         </div>
       </div>
 
@@ -82,22 +102,25 @@ export function MentorDashboard({
       </div>
 
       <div className="card">
-        <h2>Latest 10 attempts</h2>
+        <h2>Recent coding activity</h2>
+        <p className="muted" style={{ fontSize: '.8rem' }}>Showing latest 10 attempts</p>
         {recentAttempts.length === 0 ? (
-          <p className="muted">No attempts recorded.</p>
+          <p className="muted">No attempts yet.</p>
         ) : (
           <table className="data">
             <thead>
-              <tr><th>When</th><th>Challenge</th><th>Result</th><th>Error</th><th>Hints</th><th>XP</th></tr>
+              <tr><th>When</th><th>Challenge</th><th>Attempt</th><th>Result</th><th>Error</th><th>Hints</th><th>Time</th><th>XP</th></tr>
             </thead>
             <tbody>
               {recentAttempts.map((a) => (
                 <tr key={a.id}>
-                  <td className="muted">{new Date(a.created_at).toLocaleString()}</td>
-                  <td>{a.challenge_id}</td>
-                  <td>{a.success ? <span className="chip success">pass</span> : <span className="chip danger">fail</span>}</td>
+                  <td className="muted">{dateFmt.format(new Date(a.created_at))}</td>
+                  <td>{titleFor(a.mission_id, a.challenge_id)}</td>
+                  <td>#{a.attempt_number}</td>
+                  <td>{a.success ? <span className="chip success">✓</span> : <span className="chip danger">✗</span>}</td>
                   <td className="muted">{a.error_type && a.error_type !== 'NONE' ? a.error_type : '—'}</td>
-                  <td>{a.hints_used}</td>
+                  <td>{a.hints_used > 0 ? a.hints_used : '—'}</td>
+                  <td className="muted">{a.time_taken_seconds != null ? `${Number(a.time_taken_seconds).toFixed(0)}s` : '—'}</td>
                   <td>{a.xp_awarded ?? 0}</td>
                 </tr>
               ))}
